@@ -6,7 +6,11 @@ CONF_SYMBOL = "symbol"
 CONF_NAME = "name"
 CONF_SMA_PERIOD = "sma_period"
 CONF_SCAN_INTERVAL = "scan_interval"
+# Before 0.5.0 one switch turned on both the daily summary and the SMA cross
+# signal. Entries that still only have it keep using it for both.
 CONF_NOTIFICATION_ENABLED = "notification_enabled"
+CONF_SUMMARY_ENABLED = "summary_enabled"
+CONF_CROSS_NOTIFICATION_ENABLED = "cross_notification_enabled"
 CONF_NOTIFICATION_TIME = "notification_time"
 CONF_NOTIFICATION_SERVICE = "notification_service"
 CONF_NOTIFICATION_MINIMAL = "notification_minimal"

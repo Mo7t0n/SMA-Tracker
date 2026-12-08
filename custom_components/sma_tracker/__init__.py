@@ -13,6 +13,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_CROSS_NOTIFICATION_ENABLED,
     CONF_NAME,
     CONF_NOTIFICATION_ENABLED,
     CONF_NOTIFICATION_MINIMAL,
@@ -20,6 +21,7 @@ from .const import (
     CONF_NOTIFICATION_TIME,
     CONF_SCAN_INTERVAL,
     CONF_SMA_PERIOD,
+    CONF_SUMMARY_ENABLED,
     CONF_SYMBOL,
     DEFAULT_NOTIFICATION_MINIMAL,
     DEFAULT_NOTIFICATION_SERVICE,
@@ -28,6 +30,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import SmaTrackerCoordinator
+from .helpers import notification_switch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -118,29 +121,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
-    if (
-        CONF_NOTIFICATION_ENABLED not in entry.options
-        and CONF_NOTIFICATION_ENABLED not in entry.data
+    if not any(
+        key in source
+        for key in (
+            CONF_NOTIFICATION_ENABLED,
+            CONF_SUMMARY_ENABLED,
+            CONF_CROSS_NOTIFICATION_ENABLED,
+        )
+        for source in (entry.options, entry.data)
     ):
         new_options = {
             **entry.options,
-            CONF_NOTIFICATION_ENABLED: False,
+            CONF_SUMMARY_ENABLED: False,
+            CONF_CROSS_NOTIFICATION_ENABLED: False,
             CONF_NOTIFICATION_TIME: DEFAULT_NOTIFICATION_TIME,
             CONF_NOTIFICATION_SERVICE: DEFAULT_NOTIFICATION_SERVICE,
             CONF_NOTIFICATION_MINIMAL: DEFAULT_NOTIFICATION_MINIMAL,
         }
         hass.config_entries.async_update_entry(entry, options=new_options)
 
-    notification_enabled = entry.options.get(
-        CONF_NOTIFICATION_ENABLED,
-        entry.data.get(CONF_NOTIFICATION_ENABLED, False),
-    )
+    summary_enabled = notification_switch(entry, CONF_SUMMARY_ENABLED)
     notification_time = entry.options.get(
         CONF_NOTIFICATION_TIME,
         entry.data.get(CONF_NOTIFICATION_TIME, DEFAULT_NOTIFICATION_TIME),
     )
 
-    if notification_enabled:
+    if summary_enabled:
         try:
             notification_at = _parse_notification_time(notification_time)
         except ValueError:
@@ -241,11 +247,7 @@ async def _async_send_due_notifications(
         if not coordinator.last_update_success or coordinator.data is None:
             continue
 
-        enabled = config_entry.options.get(
-            CONF_NOTIFICATION_ENABLED,
-            config_entry.data.get(CONF_NOTIFICATION_ENABLED, False),
-        )
-        if not enabled:
+        if not notification_switch(config_entry, CONF_SUMMARY_ENABLED):
             continue
 
         entry_time = config_entry.options.get(
@@ -322,11 +324,7 @@ async def _async_send_sma_cross_notification(
     above: bool,
 ) -> None:
     """Send a buy signal (crossed above the SMA) or sell signal (fell to/below it)."""
-    enabled = entry.options.get(
-        CONF_NOTIFICATION_ENABLED,
-        entry.data.get(CONF_NOTIFICATION_ENABLED, False),
-    )
-    if not enabled:
+    if not notification_switch(entry, CONF_CROSS_NOTIFICATION_ENABLED):
         return
 
     service = entry.options.get(
