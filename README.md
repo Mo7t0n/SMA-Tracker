@@ -26,10 +26,13 @@ Tracks how far a stock index or security trades above or below its [Simple Movin
 | Display name | symbol | Name used for the sensor and in notifications |
 | SMA period | `200` | Trading days in the average (2–500) |
 | Update interval | `60` | Minutes between data refreshes (5–1440) |
-| Notifications | off | Send a summary every weekday (Mon–Fri) and a [buy/sell signal](#buysell-signal) when the price crosses the SMA |
+| Daily summary | off | Send a [summary](#daily-notification) every weekday (Mon–Fri) at the notification time |
+| Buy/sell signal | off | Send a [buy/sell signal](#buysell-signal) when the price crosses the SMA |
 | Notification time | `22:00` | When the summary is sent |
 | Notification service | `notify.pushover` | Any Home Assistant `notify.*` service |
 | Minimal notification | off | Only name, percentage and trend arrow — no price/SMA lines |
+
+The daily summary and the buy/sell signal are switched on separately. Trackers set up before 0.5.0 had one switch for both; after the update both start with its previous value.
 
 Everything except the symbol can be changed later under Settings → Devices & services → SMA Tracker → **Configure**; to track another symbol, add a new entry. Changing the SMA period replaces the sensor with a new one named after the new period (e.g. `sensor.dax_sma50_distance` instead of `sensor.dax_sma200_distance`), so update automations and dashboards that use the old one.
 
@@ -93,7 +96,7 @@ The summary is titled *SMA Tracker Übersicht*, sorted by SMA period, and looks 
 
 ## Buy/sell signal
 
-With notifications enabled, each tracker also sends its own message right after the update in which the distance to the SMA changes sign — via the same notification service, independent of the notification time:
+With the buy/sell signal enabled, each tracker sends its own message right after the update in which the distance to the SMA changes sign — via the same notification service, independent of the notification time:
 
 ```text
 SMA Tracker Verkaufssignal

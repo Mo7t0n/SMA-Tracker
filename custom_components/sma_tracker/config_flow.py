@@ -11,13 +11,14 @@ from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.helpers.selector import TimeSelector
 
 from .const import (
+    CONF_CROSS_NOTIFICATION_ENABLED,
     CONF_NAME,
-    CONF_NOTIFICATION_ENABLED,
     CONF_NOTIFICATION_MINIMAL,
     CONF_NOTIFICATION_SERVICE,
     CONF_NOTIFICATION_TIME,
     CONF_SCAN_INTERVAL,
     CONF_SMA_PERIOD,
+    CONF_SUMMARY_ENABLED,
     CONF_SYMBOL,
     DEFAULT_NOTIFICATION_MINIMAL,
     DEFAULT_NOTIFICATION_SERVICE,
@@ -26,6 +27,7 @@ from .const import (
     DEFAULT_SMA_PERIOD,
     DOMAIN,
 )
+from .helpers import notification_switch
 
 
 class SmaTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -53,7 +55,10 @@ class SmaTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     CONF_NAME: user_input.get(CONF_NAME, ""),
                     CONF_SMA_PERIOD: sma_period,
                     CONF_SCAN_INTERVAL: user_input[CONF_SCAN_INTERVAL],
-                    CONF_NOTIFICATION_ENABLED: user_input.get(CONF_NOTIFICATION_ENABLED, False),
+                    CONF_SUMMARY_ENABLED: user_input.get(CONF_SUMMARY_ENABLED, False),
+                    CONF_CROSS_NOTIFICATION_ENABLED: user_input.get(
+                        CONF_CROSS_NOTIFICATION_ENABLED, False
+                    ),
                     CONF_NOTIFICATION_TIME: notification_time,
                     CONF_NOTIFICATION_SERVICE: user_input.get(
                         CONF_NOTIFICATION_SERVICE, DEFAULT_NOTIFICATION_SERVICE
@@ -74,7 +79,8 @@ class SmaTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL): vol.All(
                     vol.Coerce(int), vol.Range(min=5, max=1440)
                 ),
-                vol.Optional(CONF_NOTIFICATION_ENABLED, default=False): bool,
+                vol.Optional(CONF_SUMMARY_ENABLED, default=False): bool,
+                vol.Optional(CONF_CROSS_NOTIFICATION_ENABLED, default=False): bool,
                 vol.Optional(
                     CONF_NOTIFICATION_TIME, default=DEFAULT_NOTIFICATION_TIME
                 ): TimeSelector(),
@@ -136,9 +142,9 @@ class SmaTrackerOptionsFlow(config_entries.OptionsFlowWithReload):
             CONF_SCAN_INTERVAL,
             self.config_entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
         )
-        current_notification_enabled = self.config_entry.options.get(
-            CONF_NOTIFICATION_ENABLED,
-            self.config_entry.data.get(CONF_NOTIFICATION_ENABLED, False),
+        current_summary_enabled = notification_switch(self.config_entry, CONF_SUMMARY_ENABLED)
+        current_cross_enabled = notification_switch(
+            self.config_entry, CONF_CROSS_NOTIFICATION_ENABLED
         )
         current_notification_time = self.config_entry.options.get(
             CONF_NOTIFICATION_TIME,
@@ -169,8 +175,12 @@ class SmaTrackerOptionsFlow(config_entries.OptionsFlowWithReload):
                     default=current_interval,
                 ): vol.All(vol.Coerce(int), vol.Range(min=5, max=1440)),
                 vol.Optional(
-                    CONF_NOTIFICATION_ENABLED,
-                    default=current_notification_enabled,
+                    CONF_SUMMARY_ENABLED,
+                    default=current_summary_enabled,
+                ): bool,
+                vol.Optional(
+                    CONF_CROSS_NOTIFICATION_ENABLED,
+                    default=current_cross_enabled,
                 ): bool,
                 vol.Optional(
                     CONF_NOTIFICATION_TIME,
