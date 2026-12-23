@@ -42,3 +42,7 @@ SMA-Tracker.code-workspace
 # OS
 .DS_Store
 Thumbs.db
+
+# Tests
+.coverage
+.pytest_cache/

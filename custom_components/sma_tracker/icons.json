@@ -1,0 +1,13 @@
+{
+  "entity": {
+    "sensor": {
+      "distance": {
+        "default": "mdi:arrow-down-bold-circle",
+        "range": {
+          "0.01": "mdi:arrow-right-bold-circle",
+          "2": "mdi:arrow-up-bold-circle"
+        }
+      }
+    }
+  }
+}

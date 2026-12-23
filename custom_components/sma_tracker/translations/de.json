@@ -14,11 +14,21 @@
           "notification_time": "Benachrichtigungszeit",
           "notification_service": "Benachrichtigungsdienst",
           "notification_minimal": "Minimal-Benachrichtigung (Kurs und SMA-Wert ausblenden)"
+        },
+        "data_description": {
+          "symbol": "Wie bei Yahoo Finance angezeigt, z. B. ^GDAXI oder SIE.DE.",
+          "sma_period": "Anzahl der Tagesschlusskurse im Durchschnitt, z. B. 200 für die 200-Tage-Linie."
         }
       }
     },
     "abort": {
       "already_configured": "Dieses Symbol mit diesem SMA-Zeitraum ist bereits konfiguriert."
+    },
+    "error": {
+      "cannot_connect": "Keine Daten von Yahoo Finance erhalten. Prüfe die Verbindung und versuche es erneut.",
+      "invalid_symbol": "Yahoo Finance kennt dieses Symbol nicht. Prüfe die genaue Schreibweise, auch Präfixe wie ^ und Endungen wie .DE.",
+      "not_enough_data": "Yahoo Finance hat für dieses Symbol weniger Tagesschlusskurse, als der SMA-Zeitraum braucht. Wähle einen kürzeren Zeitraum.",
+      "unknown": "Unerwarteter Fehler, Details stehen im Protokoll."
     }
   },
   "options": {
@@ -41,7 +51,31 @@
       }
     },
     "error": {
-      "already_configured": "Dieses Symbol mit diesem SMA-Zeitraum ist bereits konfiguriert."
+      "already_configured": "Dieses Symbol mit diesem SMA-Zeitraum ist bereits konfiguriert.",
+      "cannot_connect": "Keine Daten von Yahoo Finance erhalten. Prüfe die Verbindung und versuche es erneut.",
+      "not_enough_data": "Yahoo Finance hat für dieses Symbol weniger Tagesschlusskurse, als der SMA-Zeitraum braucht. Wähle einen kürzeren Zeitraum.",
+      "unknown": "Unerwarteter Fehler, Details stehen im Protokoll."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "distance": {
+        "name": "SMA{sma_period}-Abstand"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Fehler bei der Abfrage von Yahoo Finance für {symbol}: {error}"
+    },
+    "invalid_symbol": {
+      "message": "Yahoo Finance kennt das Symbol {symbol} nicht"
+    },
+    "invalid_response": {
+      "message": "Unerwartete Antwort von Yahoo Finance für {symbol}: {error}"
+    },
+    "not_enough_data": {
+      "message": "Zu wenig Kursdaten für {symbol}: {count} Tagesschlusskurse vorhanden, der SMA-Zeitraum braucht {sma_period}"
     }
   }
 }

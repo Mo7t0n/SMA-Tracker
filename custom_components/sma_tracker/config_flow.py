@@ -1,6 +1,7 @@
 """Config flow for the SMA Tracker (Yahoo Finance) integration."""
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -8,6 +9,7 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.config_entries import ConfigFlowResult
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import TimeSelector
 
 from .const import (
@@ -27,7 +29,33 @@ from .const import (
     DEFAULT_SMA_PERIOD,
     DOMAIN,
 )
+from .coordinator import (
+    SmaTrackerConfigEntry,
+    SmaTrackerError,
+    async_fetch_sma_data,
+)
 from .helpers import notification_switch
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def _async_validate(
+    flow: config_entries.ConfigFlow | config_entries.OptionsFlow,
+    symbol: str,
+    sma_period: int,
+) -> dict[str, str]:
+    """Fetch the symbol once and return the form errors, if any."""
+    try:
+        await async_fetch_sma_data(async_get_clientsession(flow.hass), symbol, sma_period)
+    except SmaTrackerError as err:
+        field = CONF_SMA_PERIOD if err.translation_key == "not_enough_data" else CONF_SYMBOL
+        if err.translation_key in ("cannot_connect", "invalid_response"):
+            return {"base": "cannot_connect"}
+        return {field: err.translation_key}
+    except Exception:
+        _LOGGER.exception("Unexpected error while checking %s", symbol)
+        return {"base": "unknown"}
+    return {}
 
 
 class SmaTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -46,6 +74,9 @@ class SmaTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             await self.async_set_unique_id(f"{symbol}_{sma_period}")
             self._abort_if_unique_id_configured()
 
+            errors = await _async_validate(self, symbol, sma_period)
+
+        if user_input is not None and not errors:
             notification_time = user_input.get(CONF_NOTIFICATION_TIME, DEFAULT_NOTIFICATION_TIME)
 
             return self.async_create_entry(
@@ -94,12 +125,17 @@ class SmaTrackerConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             }
         )
 
-        return self.async_show_form(step_id="user", data_schema=data_schema, errors=errors)
+        return self.async_show_form(
+            step_id="user",
+            # Keep what the user entered when the form is shown again with an error.
+            data_schema=self.add_suggested_values_to_schema(data_schema, user_input),
+            errors=errors,
+        )
 
     @staticmethod
     @callback
     def async_get_options_flow(
-        config_entry: config_entries.ConfigEntry,
+        config_entry: SmaTrackerConfigEntry,
     ) -> SmaTrackerOptionsFlow:
         """Return the options flow."""
         return SmaTrackerOptionsFlow()
@@ -125,7 +161,12 @@ class SmaTrackerOptionsFlow(config_entries.OptionsFlowWithReload):
             )
             if existing_entry and existing_entry.entry_id != self.config_entry.entry_id:
                 errors[CONF_SMA_PERIOD] = "already_configured"
-            else:
+            elif user_input[CONF_SMA_PERIOD] != self.config_entry.options.get(
+                CONF_SMA_PERIOD, self.config_entry.data[CONF_SMA_PERIOD]
+            ):
+                # A longer period can need more history than the symbol has.
+                errors = await _async_validate(self, symbol, user_input[CONF_SMA_PERIOD])
+            if not errors:
                 new_name = user_input.get(CONF_NAME, "").strip()
                 self.hass.config_entries.async_update_entry(
                     self.config_entry, title=new_name or symbol, unique_id=unique_id

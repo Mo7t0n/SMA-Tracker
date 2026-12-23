@@ -6,11 +6,13 @@ import functools
 import logging
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
 from .const import (
     CONF_CROSS_NOTIFICATION_ENABLED,
@@ -29,12 +31,20 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
 )
-from .coordinator import SmaTrackerCoordinator
+from .coordinator import SmaTrackerConfigEntry, SmaTrackerCoordinator
 from .helpers import notification_switch
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = ["sensor"]
+PLATFORMS = [Platform.SENSOR]
+
+# State shared by all entries of the integration, kept across entry reloads.
+# entry_id -> (sma_period, above): the side of the SMA an entry was last on.
+_SMA_SIDE: HassKey[dict[str, tuple[int, bool]]] = HassKey(f"{DOMAIN}_sma_side")
+# (date, hour, minute) of every daily summary slot already handled.
+_NOTIFIED: HassKey[set[tuple[str, int, int]]] = HassKey(f"{DOMAIN}_notified")
+# entry_id -> price in the last daily summary actually sent.
+_LAST_SENT_PRICE: HassKey[dict[str, float]] = HassKey(f"{DOMAIN}_last_sent_price")
 
 # Debug switch: set to True locally to bypass the weekend skip below and
 # test the notification flow immediately. Never commit this as True.
@@ -107,7 +117,7 @@ def _parse_notification_time(notification_time: str | dt_time) -> dt_time:
     return dt_time(hour=int(hour_str), minute=int(minute_str))
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: SmaTrackerConfigEntry) -> bool:
     """Set up SMA Tracker from a config entry."""
     symbol = entry.data[CONF_SYMBOL]
     sma_period = entry.options.get(CONF_SMA_PERIOD, entry.data[CONF_SMA_PERIOD])
@@ -115,11 +125,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         CONF_SCAN_INTERVAL, entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
     )
 
-    coordinator = SmaTrackerCoordinator(hass, symbol, sma_period, scan_interval)
+    coordinator = SmaTrackerCoordinator(hass, entry, symbol, sma_period, scan_interval)
     await coordinator.async_config_entry_first_refresh()
-
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN][entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
 
     if not any(
         key in source
@@ -164,10 +172,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
             entry.async_on_unload(cancel)
 
-    # entry_id -> (sma_period, above). Kept in memory across reloads, so an
-    # options change right after a cross can't read a store write that hasn't
-    # been flushed yet.
-    sma_side: dict[str, tuple[int, bool]] = hass.data.setdefault(f"{DOMAIN}_sma_side", {})
+    # Kept in memory across reloads, so an options change right after a cross
+    # can't read a store write that hasn't been flushed yet.
+    sma_side = hass.data.setdefault(_SMA_SIDE, {})
     side_store = _sma_side_store(hass, entry.entry_id)
     if entry.entry_id not in sma_side:
         stored_side = await side_store.async_load()
@@ -215,7 +222,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-@callback
 async def _async_send_due_notifications(
     hass: HomeAssistant, notification_at: dt_time, now
 ) -> None:
@@ -227,9 +233,7 @@ async def _async_send_due_notifications(
     instead of once per entry.
     """
     sent_key = (dt_util.now().date().isoformat(), notification_at.hour, notification_at.minute)
-    sent_today: set[tuple[str, int, int]] = hass.data.setdefault(
-        f"{DOMAIN}_notified", set()
-    )
+    sent_today = hass.data.setdefault(_NOTIFIED, set())
     if sent_key in sent_today:
         return
     sent_today.add(sent_key)
@@ -237,13 +241,12 @@ async def _async_send_due_notifications(
     if dt_util.now().weekday() >= 5 and not _DEBUG_IGNORE_WEEKEND:
         return
 
-    last_sent_price: dict[str, float] = hass.data.setdefault(f"{DOMAIN}_last_sent_price", {})
+    last_sent_price = hass.data.setdefault(_LAST_SENT_PRICE, {})
 
     blocks_by_service: dict[str, list[tuple[int, str, str, float]]] = {}
-    for config_entry in hass.config_entries.async_entries(DOMAIN):
-        coordinator = hass.data.get(DOMAIN, {}).get(config_entry.entry_id)
-        if not isinstance(coordinator, SmaTrackerCoordinator):
-            continue
+    config_entry: SmaTrackerConfigEntry
+    for config_entry in hass.config_entries.async_loaded_entries(DOMAIN):
+        coordinator = config_entry.runtime_data
         if not coordinator.last_update_success or coordinator.data is None:
             continue
 
@@ -319,7 +322,7 @@ async def _async_send_due_notifications(
 
 async def _async_send_sma_cross_notification(
     hass: HomeAssistant,
-    entry: ConfigEntry,
+    entry: SmaTrackerConfigEntry,
     coordinator: SmaTrackerCoordinator,
     above: bool,
 ) -> None:
@@ -374,15 +377,12 @@ async def _async_send_sma_cross_notification(
         _LOGGER.exception("Failed to send SMA cross notification via %s: %s", service, err)
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: SmaTrackerConfigEntry) -> bool:
     """Unload a config entry."""
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id)
-    return unload_ok
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Delete the stored SMA side when the entry is removed."""
-    hass.data.get(f"{DOMAIN}_sma_side", {}).pop(entry.entry_id, None)
+    hass.data.get(_SMA_SIDE, {}).pop(entry.entry_id, None)
     await _sma_side_store(hass, entry.entry_id).async_remove()
