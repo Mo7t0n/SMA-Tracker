@@ -1,11 +1,14 @@
 """Sensor platform for the SMA Tracker integration."""
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import PERCENTAGE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
@@ -18,15 +21,19 @@ from .const import (
     CONF_SYMBOL,
     DOMAIN,
 )
-from .coordinator import SmaTrackerCoordinator
+from .coordinator import SmaTrackerConfigEntry, SmaTrackerCoordinator
+
+# The coordinator does all fetching, so entity updates need no limit.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
-    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+    hass: HomeAssistant,
+    entry: SmaTrackerConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up the SMA Tracker sensor from a config entry."""
-    coordinator: SmaTrackerCoordinator = hass.data[DOMAIN][entry.entry_id]
-    sensor = SmaTrackerSensor(coordinator, entry)
+    sensor = SmaTrackerSensor(entry.runtime_data, entry)
 
     # Changing the SMA period creates a new sensor; drop the one for the old period.
     entity_registry = er.async_get(hass)
@@ -38,21 +45,33 @@ async def async_setup_entry(
 
 
 class SmaTrackerSensor(CoordinatorEntity[SmaTrackerCoordinator], SensorEntity):
-    """Represents the percentage distance between price and SMA for one symbol."""
+    """Represents the percentage distance between price and SMA for one symbol.
 
-    _attr_native_unit_of_measurement = "%"
+    The icon follows the same thresholds as the notifications (see icons.json).
+    """
+
+    _attr_has_entity_name = True
+    _attr_native_unit_of_measurement = PERCENTAGE
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_has_entity_name = False
+    _attr_suggested_display_precision = 2
+    _attr_translation_key = "distance"
 
-    def __init__(self, coordinator: SmaTrackerCoordinator, entry: ConfigEntry) -> None:
+    def __init__(self, coordinator: SmaTrackerCoordinator, entry: SmaTrackerConfigEntry) -> None:
         super().__init__(coordinator)
-        self._entry = entry
         symbol = entry.data[CONF_SYMBOL]
         sma_period = coordinator.sma_period
         display_name = entry.options.get(CONF_NAME, entry.data.get(CONF_NAME)) or symbol
 
-        self._attr_name = f"{display_name} SMA{sma_period} Distance"
         self._attr_unique_id = f"{DOMAIN}_{symbol}_{sma_period}"
+        self._attr_translation_placeholders = {"sma_period": str(sma_period)}
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name=display_name,
+            manufacturer="Yahoo Finance",
+            model=symbol,
+            entry_type=DeviceEntryType.SERVICE,
+            configuration_url=f"https://finance.yahoo.com/quote/{symbol}",
+        )
 
     @property
     def native_value(self) -> float | None:
@@ -61,7 +80,7 @@ class SmaTrackerSensor(CoordinatorEntity[SmaTrackerCoordinator], SensorEntity):
         return self.coordinator.data["distance_pct"]
 
     @property
-    def extra_state_attributes(self) -> dict:
+    def extra_state_attributes(self) -> dict[str, Any]:
         if self.coordinator.data is None:
             return {}
         data = self.coordinator.data
@@ -72,19 +91,3 @@ class SmaTrackerSensor(CoordinatorEntity[SmaTrackerCoordinator], SensorEntity):
             ATTR_SMA_PERIOD: self.coordinator.sma_period,
             ATTR_CURRENCY: data.get("currency"),
         }
-
-    @property
-    def icon(self) -> str:
-        value = self.native_value
-        if value is None:
-            return "mdi:chart-line"
-        if value <= 0:
-            return "mdi:arrow-down-bold-circle"
-        if value < 2:
-            return "mdi:arrow-right-bold-circle"
-        return "mdi:arrow-up-bold-circle"
-
-    @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        return self.coordinator.last_update_success

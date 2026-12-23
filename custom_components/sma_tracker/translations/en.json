@@ -14,11 +14,21 @@
           "notification_time": "Notification time",
           "notification_service": "Notification service",
           "notification_minimal": "Minimal notification (hide price and SMA value)"
+        },
+        "data_description": {
+          "symbol": "As shown on Yahoo Finance, e.g. ^GDAXI or SIE.DE.",
+          "sma_period": "Number of daily closes in the average, e.g. 200 for the 200-day line."
         }
       }
     },
     "abort": {
       "already_configured": "This symbol and SMA period is already configured."
+    },
+    "error": {
+      "cannot_connect": "Couldn't get data from Yahoo Finance. Check the connection and try again.",
+      "invalid_symbol": "Yahoo Finance doesn't know this symbol. Check the exact spelling, including prefixes like ^ and suffixes like .DE.",
+      "not_enough_data": "Yahoo Finance has fewer daily closes for this symbol than the SMA period needs. Choose a shorter period.",
+      "unknown": "Unexpected error, see the log for details."
     }
   },
   "options": {
@@ -41,7 +51,31 @@
       }
     },
     "error": {
-      "already_configured": "This symbol and SMA period is already configured."
+      "already_configured": "This symbol and SMA period is already configured.",
+      "cannot_connect": "Couldn't get data from Yahoo Finance. Check the connection and try again.",
+      "not_enough_data": "Yahoo Finance has fewer daily closes for this symbol than the SMA period needs. Choose a shorter period.",
+      "unknown": "Unexpected error, see the log for details."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "distance": {
+        "name": "SMA{sma_period} distance"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Error contacting Yahoo Finance for {symbol}: {error}"
+    },
+    "invalid_symbol": {
+      "message": "Yahoo Finance doesn't know the symbol {symbol}"
+    },
+    "invalid_response": {
+      "message": "Unexpected Yahoo Finance response for {symbol}: {error}"
+    },
+    "not_enough_data": {
+      "message": "Not enough historical data for {symbol}: got {count} daily closes, need {sma_period} for the SMA period"
     }
   }
 }
